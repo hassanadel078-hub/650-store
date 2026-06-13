@@ -1,0 +1,767 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>مخزن الكافيه | Café Inventory</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@300;400;600;700;900&family=Inter:wght@300;400;600;700&display=swap" rel="stylesheet" />
+
+  <!-- Firebase SDK -->
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
+    import {
+      getFirestore, collection, doc, setDoc, onSnapshot, getDocs
+    } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+
+    /* ============================================================
+       🔥 ضع هنا إعدادات Firebase الخاصة بك
+       PUT YOUR FIREBASE CONFIG HERE
+    ============================================================ 
+*/
+const firebaseConfig = {
+  apiKey:            "AIzaSyAGD5aischb8A1adeOAN3YAz9bVTYmCV1s",
+  authDomain:        "st-57e6e.firebaseapp.com",
+  projectId:         "st-57e6e",
+  storageBucket:     "st-57e6e.firebasestorage.app",
+  messagingSenderId: "529023677577",
+  appId:             "1:529023677577:web:4029285ff601e1d8e3c258"
+};
+/* ============================================================ */
+
+    const app = initializeApp(firebaseConfig);
+    const db  = getFirestore(app);
+
+    // ─── هيكل البيانات الأولي (يُشغَّل مرة واحدة إذا كان Firestore فارغاً) ───
+    const DEFAULT_INVENTORY = [
+      // قسم القهوة
+      { id: "espresso_beans",    name: "بن إسبريسو",          category: "coffee",      unit: "كغ",   qty: 10,  threshold: 3  },
+      { id: "filter_beans",      name: "بن فلتر",             category: "coffee",      unit: "كغ",   qty: 5,   threshold: 2  },
+      { id: "whole_milk",        name: "حليب كامل الدسم",     category: "coffee",      unit: "لتر",  qty: 20,  threshold: 5  },
+      { id: "oat_milk",          name: "حليب شوفان",          category: "coffee",      unit: "لتر",  qty: 8,   threshold: 3  },
+      { id: "almond_milk",       name: "حليب لوز",            category: "coffee",      unit: "لتر",  qty: 6,   threshold: 2  },
+      { id: "sugar_white",       name: "سكر أبيض",            category: "coffee",      unit: "كغ",   qty: 7,   threshold: 2  },
+      { id: "vanilla_syrup",     name: "شراب فانيليا",        category: "coffee",      unit: "زجاجة",qty: 4,   threshold: 1  },
+      { id: "caramel_syrup",     name: "شراب كراميل",         category: "coffee",      unit: "زجاجة",qty: 3,   threshold: 1  },
+      { id: "chocolate_powder",  name: "مسحوق شوكولاتة",     category: "coffee",      unit: "كغ",   qty: 2,   threshold: 1  },
+      // قسم الفواكه
+      { id: "strawberry_fresh",  name: "فراولة طازجة",        category: "fruits",      unit: "كغ",   qty: 5,   threshold: 2  },
+      { id: "banana",            name: "موز",                 category: "fruits",      unit: "كغ",   qty: 6,   threshold: 2  },
+      { id: "mango_frozen",      name: "مانجو مجمدة",         category: "fruits",      unit: "كغ",   qty: 8,   threshold: 3  },
+      { id: "strawberry_frozen", name: "فراولة مجمدة",        category: "fruits",      unit: "كغ",   qty: 7,   threshold: 3  },
+      { id: "mixed_berries",     name: "توت مشكل مجمد",       category: "fruits",      unit: "كغ",   qty: 4,   threshold: 2  },
+      { id: "watermelon",        name: "بطيخ",                category: "fruits",      unit: "كغ",   qty: 10,  threshold: 3  },
+      { id: "pineapple_frozen",  name: "أناناس مجمد",         category: "fruits",      unit: "كغ",   qty: 3,   threshold: 2  },
+      // قسم البلاستيك والورق
+      { id: "cup_small",         name: "كوب صغير 8oz",        category: "packaging",   unit: "كرتون",qty: 3,   threshold: 1  },
+      { id: "cup_medium",        name: "كوب وسط 12oz",        category: "packaging",   unit: "كرتون",qty: 5,   threshold: 2  },
+      { id: "cup_large",         name: "كوب كبير 16oz",       category: "packaging",   unit: "كرتون",qty: 4,   threshold: 2  },
+      { id: "cup_cold",          name: "كوب بارد بلاستيك",    category: "packaging",   unit: "كرتون",qty: 3,   threshold: 1  },
+      { id: "lid_hot",           name: "غطاء ساخن",           category: "packaging",   unit: "كيس",  qty: 5,   threshold: 2  },
+      { id: "lid_cold",          name: "غطاء بارد (قبة)",     category: "packaging",   unit: "كيس",  qty: 4,   threshold: 2  },
+      { id: "straw_regular",     name: "ماصة عادية",          category: "packaging",   unit: "كيس",  qty: 6,   threshold: 2  },
+      { id: "straw_wide",        name: "ماصة عريضة فرابي",    category: "packaging",   unit: "كيس",  qty: 4,   threshold: 2  },
+      { id: "paper_bag",         name: "كيس ورق",             category: "packaging",   unit: "كرتون",qty: 2,   threshold: 1  },
+      { id: "carrier",           name: "حامل أكواب ورقي",     category: "packaging",   unit: "كرتون",qty: 2,   threshold: 1  },
+      // قسم المستهلكات
+      { id: "napkins",           name: "محارم (كلينكس)",      category: "consumables", unit: "علبة", qty: 15,  threshold: 5  },
+      { id: "cleaning_spray",    name: "رذاذ تنظيف الطاولات", category: "consumables", unit: "علبة", qty: 4,   threshold: 2  },
+      { id: "machine_cleaner",   name: "كيماوي تنظيف الماكينة",category:"consumables", unit: "علبة", qty: 2,   threshold: 1  },
+      { id: "descaler",          name: "مزيل الترسبات",       category: "consumables", unit: "علبة", qty: 2,   threshold: 1  },
+      { id: "dish_soap",         name: "سائل جلي",            category: "consumables", unit: "لتر",  qty: 5,   threshold: 2  },
+      { id: "gloves",            name: "قفازات",              category: "consumables", unit: "علبة", qty: 3,   threshold: 1  },
+      { id: "trash_bags",        name: "كياس قمامة",          category: "consumables", unit: "رول",  qty: 4,   threshold: 2  },
+    ];
+
+    // ─── Seed Firestore بالبيانات الأولية ───
+    async function seedIfEmpty() {
+      const snap = await getDocs(collection(db, "inventory"));
+      if (!snap.empty) return;
+      for (const item of DEFAULT_INVENTORY) {
+        await setDoc(doc(db, "inventory", item.id), item);
+      }
+      console.log("✅ تم إدخال البيانات الأولية");
+    }
+
+    // ─── State ───
+    let inventoryData = [];
+    let pendingUpdates = {}; // { itemId: newQty }
+    let currentView = "barista"; // "barista" | "manager"
+    let activeCategory = "all";
+
+    // ─── Category Config ───
+    const CATEGORIES = {
+      coffee:      { label: "☕ القهوة",         color: "#8B5E3C", bg: "cat-coffee"     },
+      fruits:      { label: "🍓 الفواكه",         color: "#C0392B", bg: "cat-fruits"     },
+      packaging:   { label: "📦 بلاستيك وورق",   color: "#2980B9", bg: "cat-packaging"  },
+      consumables: { label: "🧹 المستهلكات",      color: "#27AE60", bg: "cat-consumables"},
+    };
+
+    function getCategoryLabel(cat) {
+      return CATEGORIES[cat]?.label ?? `📁 ${cat}`;
+    }
+
+    // ─── Stock bar color ───
+    function stockBarColor(pct) {
+      if (pct > 50) return "#4ADE80";
+      if (pct > 20) return "#FACC15";
+      return "#F87171";
+    }
+
+    function stockPercent(item) {
+      const max = item.threshold * 5;
+      return Math.min(100, Math.round((item.qty / max) * 100));
+    }
+
+    // ─── Render Barista View ───
+    function renderBarista() {
+      const cats = [...new Set(inventoryData.map(i => i.category))];
+      const allCats = cats;
+
+      // Tab bar
+      let tabs = `<button class="tab-btn ${activeCategory==='all'?'tab-active':''}" data-cat="all">الكل</button>`;
+      allCats.forEach(cat => {
+        tabs += `<button class="tab-btn ${activeCategory===cat?'tab-active':''}" data-cat="${cat}">${getCategoryLabel(cat)}</button>`;
+      });
+
+      const filtered = activeCategory === "all"
+        ? inventoryData
+        : inventoryData.filter(i => i.category === activeCategory);
+
+      // Group by category for display
+      const groups = {};
+      filtered.forEach(item => {
+        if (!groups[item.category]) groups[item.category] = [];
+        groups[item.category].push(item);
+      });
+
+      let cards = "";
+      Object.entries(groups).forEach(([cat, items]) => {
+        cards += `<div class="cat-section">
+          <h3 class="cat-heading">${getCategoryLabel(cat)}</h3>
+          <div class="items-grid">`;
+        items.forEach(item => {
+          const pct  = stockPercent(item);
+          const color= stockBarColor(pct);
+          const low  = item.qty <= item.threshold;
+          const cur  = pendingUpdates[item.id] ?? item.qty;
+          cards += `
+          <div class="item-card ${low ? 'item-card-low' : ''}">
+            <div class="item-header">
+              <span class="item-name">${item.name}</span>
+              <span class="item-unit">${item.unit}</span>
+            </div>
+            <div class="stock-bar-wrap">
+              <div class="stock-bar" style="width:${pct}%;background:${color}"></div>
+            </div>
+            <div class="item-footer">
+              <span class="item-cur-label">الكمية الحالية</span>
+              <div class="qty-controls">
+                <button class="qty-btn minus" data-id="${item.id}">−</button>
+                <input class="qty-input" type="number" min="0"
+                       value="${cur}"
+                       data-id="${item.id}" data-orig="${item.qty}" />
+                <button class="qty-btn plus" data-id="${item.id}">+</button>
+              </div>
+            </div>
+            ${low ? `<div class="low-badge">⚠️ مخزون منخفض</div>` : ""}
+          </div>`;
+        });
+        cards += `</div></div>`;
+      });
+
+      const hasPending = Object.keys(pendingUpdates).length > 0;
+
+      document.getElementById("main-content").innerHTML = `
+        <div class="view-header">
+          <div>
+            <h2 class="view-title">واجهة الباريستا</h2>
+            <p class="view-subtitle">عدّل الكميات ثم اضغط "تحديث المخزن"</p>
+          </div>
+        </div>
+        <div class="tabs-wrap"><div class="tabs">${tabs}</div></div>
+        ${cards}
+        <div class="save-bar ${hasPending ? 'save-bar-visible' : ''}">
+          <div class="save-bar-inner">
+            <span class="save-bar-info">لديك <strong>${Object.keys(pendingUpdates).length}</strong> تعديل غير محفوظ</span>
+            <div style="display:flex;gap:8px">
+              <button id="discard-btn" class="btn-discard">تجاهل</button>
+              <button id="save-btn" class="btn-save">💾 تحديث المخزن</button>
+            </div>
+          </div>
+        </div>`;
+
+      // Tab events
+      document.querySelectorAll(".tab-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+          activeCategory = btn.dataset.cat;
+          renderBarista();
+        });
+      });
+
+      // Input events
+      document.querySelectorAll(".qty-input").forEach(inp => {
+        inp.addEventListener("input", () => {
+          const id  = inp.dataset.id;
+          const val = parseFloat(inp.value);
+          if (!isNaN(val) && val >= 0) {
+            pendingUpdates[id] = val;
+          }
+          document.getElementById("save-bar-count")?.remove();
+          updateSaveBar();
+        });
+      });
+
+      document.querySelectorAll(".qty-btn.minus").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const inp = document.querySelector(`.qty-input[data-id="${btn.dataset.id}"]`);
+          const val = Math.max(0, (parseFloat(inp.value) || 0) - 1);
+          inp.value = val;
+          pendingUpdates[btn.dataset.id] = val;
+          updateSaveBar();
+        });
+      });
+
+      document.querySelectorAll(".qty-btn.plus").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const inp = document.querySelector(`.qty-input[data-id="${btn.dataset.id}"]`);
+          const val = (parseFloat(inp.value) || 0) + 1;
+          inp.value = val;
+          pendingUpdates[btn.dataset.id] = val;
+          updateSaveBar();
+        });
+      });
+
+      document.getElementById("save-btn")?.addEventListener("click", saveUpdates);
+      document.getElementById("discard-btn")?.addEventListener("click", () => {
+        pendingUpdates = {};
+        renderBarista();
+      });
+    }
+
+    function updateSaveBar() {
+      const bar = document.querySelector(".save-bar");
+      if (!bar) return;
+      const count = Object.keys(pendingUpdates).length;
+      bar.classList.toggle("save-bar-visible", count > 0);
+      const info = bar.querySelector(".save-bar-info");
+      if (info) info.innerHTML = `لديك <strong>${count}</strong> تعديل غير محفوظ`;
+    }
+
+    // ─── Save to Firestore ───
+    async function saveUpdates() {
+      const btn = document.getElementById("save-btn");
+      if (btn) { btn.disabled = true; btn.textContent = "⏳ جاري الحفظ..."; }
+      try {
+        const promises = Object.entries(pendingUpdates).map(([id, qty]) =>
+          setDoc(doc(db, "inventory", id), { qty }, { merge: true })
+        );
+        await Promise.all(promises);
+        pendingUpdates = {};
+        showToast("✅ تم تحديث المخزن بنجاح!");
+        renderBarista();
+      } catch (e) {
+        showToast("❌ حدث خطأ: " + e.message, true);
+        if (btn) { btn.disabled = false; btn.textContent = "💾 تحديث المخزن"; }
+      }
+    }
+
+    // ─── Render Manager View ───
+    function renderManager() {
+      const cats = [...new Set(inventoryData.map(i => i.category))];
+      const needOrder = inventoryData.filter(i => i.qty <= i.threshold);
+
+      // Order summary
+      let orderHtml = "";
+      if (needOrder.length === 0) {
+        orderHtml = `<div class="order-empty">✅ جميع المواد فوق حد الأمان — لا توجد طلبيات مطلوبة</div>`;
+      } else {
+        const grouped = {};
+        needOrder.forEach(i => {
+          if (!grouped[i.category]) grouped[i.category] = [];
+          grouped[i.category].push(i);
+        });
+        orderHtml = Object.entries(grouped).map(([cat, items]) => `
+          <div class="order-cat">
+            <h4 class="order-cat-title">${getCategoryLabel(cat)}</h4>
+            ${items.map(i => `
+              <div class="order-row">
+                <span>${i.name}</span>
+                <span class="order-qty">متبقي: ${i.qty} ${i.unit} | الحد: ${i.threshold}</span>
+              </div>`).join("")}
+          </div>`).join("");
+      }
+
+      // Tables per category
+      let tables = cats.map(cat => {
+        const items = inventoryData.filter(i => i.category === cat);
+        const rows = items.map(item => {
+          const pct   = stockPercent(item);
+          const color = stockBarColor(pct);
+          const low   = item.qty <= item.threshold;
+          return `<tr class="${low ? 'row-low' : ''}">
+            <td class="td-name">${item.name}</td>
+            <td class="td-num">${item.qty}</td>
+            <td class="td-unit">${item.unit}</td>
+            <td class="td-thresh">${item.threshold}</td>
+            <td class="td-bar">
+              <div class="tbl-bar-wrap">
+                <div class="tbl-bar" style="width:${pct}%;background:${color}"></div>
+              </div>
+            </td>
+            <td class="td-status">${low
+              ? `<span class="badge-low">🔴 مطلوب طلبية!</span>`
+              : `<span class="badge-ok">✅ كافٍ</span>`
+            }</td>
+          </tr>`;
+        }).join("");
+        return `
+          <div class="tbl-section">
+            <h3 class="tbl-cat-title">${getCategoryLabel(cat)}</h3>
+            <div class="tbl-scroll">
+              <table class="inv-table">
+                <thead>
+                  <tr>
+                    <th>المادة</th><th>الكمية</th><th>الوحدة</th>
+                    <th>حد الأمان</th><th>المستوى</th><th>الحالة</th>
+                  </tr>
+                </thead>
+                <tbody>${rows}</tbody>
+              </table>
+            </div>
+          </div>`;
+      }).join("");
+
+      document.getElementById("main-content").innerHTML = `
+        <div class="view-header">
+          <div>
+            <h2 class="view-title">لوحة المدير</h2>
+            <p class="view-subtitle">مراقبة المخزن في الوقت الفعلي</p>
+          </div>
+          <div class="stats-row">
+            <div class="stat-card">
+              <span class="stat-num">${inventoryData.length}</span>
+              <span class="stat-label">إجمالي المواد</span>
+            </div>
+            <div class="stat-card stat-card-warn">
+              <span class="stat-num">${needOrder.length}</span>
+              <span class="stat-label">تحتاج طلبية</span>
+            </div>
+            <div class="stat-card">
+              <span class="stat-num">${cats.length}</span>
+              <span class="stat-label">أقسام</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Order Summary Box -->
+        <div class="order-box">
+          <div class="order-box-header">
+            <span>📋 ملخص الطلبيات المطلوبة</span>
+            ${needOrder.length > 0 ? `<button id="copy-order-btn" class="btn-copy">📋 نسخ الطلبية</button>` : ""}
+          </div>
+          <div class="order-content">${orderHtml}</div>
+        </div>
+
+        ${tables}`;
+
+      document.getElementById("copy-order-btn")?.addEventListener("click", copyOrderList);
+    }
+
+    function copyOrderList() {
+      const needOrder = inventoryData.filter(i => i.qty <= i.threshold);
+      const cats = [...new Set(needOrder.map(i => i.category))];
+      let text = "📋 طلبية المخزن\n" + "─".repeat(30) + "\n";
+      cats.forEach(cat => {
+        text += `\n${getCategoryLabel(cat)}\n`;
+        needOrder.filter(i => i.category === cat).forEach(i => {
+          text += `  • ${i.name} — متبقي: ${i.qty} ${i.unit}\n`;
+        });
+      });
+      text += "\n" + "─".repeat(30) + "\n📅 " + new Date().toLocaleString("ar");
+      navigator.clipboard.writeText(text).then(() => showToast("✅ تم نسخ الطلبية!"));
+    }
+
+    // ─── Toast ───
+    function showToast(msg, isError = false) {
+      const t = document.createElement("div");
+      t.className = "toast" + (isError ? " toast-error" : "");
+      t.textContent = msg;
+      document.body.appendChild(t);
+      setTimeout(() => t.classList.add("toast-show"), 10);
+      setTimeout(() => { t.classList.remove("toast-show"); setTimeout(() => t.remove(), 400); }, 3000);
+    }
+
+    // ─── Navigation ───
+    function setView(view) {
+      currentView = view;
+      document.querySelectorAll(".nav-btn").forEach(b => {
+        b.classList.toggle("nav-active", b.dataset.view === view);
+      });
+      if (view === "barista") renderBarista();
+      else renderManager();
+    }
+
+    document.querySelectorAll(".nav-btn").forEach(btn => {
+      btn.addEventListener("click", () => setView(btn.dataset.view));
+    });
+
+    // ─── Real-time Listener ───
+    let firstLoad = true;
+    function startListener() {
+      onSnapshot(collection(db, "inventory"), snapshot => {
+        inventoryData = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
+        inventoryData.sort((a, b) => a.name.localeCompare(b.name, "ar"));
+        if (firstLoad) {
+          firstLoad = false;
+          const loader = document.getElementById("loader");
+          if (loader) { loader.style.opacity = "0"; loader.style.transition = "opacity 0.4s"; setTimeout(() => loader.remove(), 400); }
+        }
+        if (currentView === "barista") renderBarista();
+        else renderManager();
+      }, err => {
+        console.error(err);
+        showToast("❌ خطأ في الاتصال بـ Firebase", true);
+      });
+    }
+
+    // ─── Boot ───
+    await seedIfEmpty();
+    startListener();
+  </script>
+
+  <style>
+    /* ──────────────── Design Tokens ──────────────── */
+    :root {
+      --bg:          #1a1410;
+      --bg-card:     #241d17;
+      --bg-card2:    #2e2419;
+      --border:      #3d2f22;
+      --gold:        #D4A853;
+      --gold-dim:    #a07a30;
+      --brown:       #8B5E3C;
+      --cream:       #F5EDD8;
+      --cream-dim:   #b5a98a;
+      --red:         #F87171;
+      --yellow:      #FACC15;
+      --green:       #4ADE80;
+      --font-ar:     'Cairo', sans-serif;
+      --font-en:     'Inter', sans-serif;
+      --radius:      14px;
+      --radius-sm:   8px;
+      --shadow:      0 4px 24px rgba(0,0,0,0.4);
+    }
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html { font-size: 16px; }
+
+    body {
+      font-family: var(--font-ar);
+      background: var(--bg);
+      color: var(--cream);
+      min-height: 100vh;
+      direction: rtl;
+    }
+
+    /* ──────────────── Top Bar ──────────────── */
+    .top-bar {
+      position: sticky; top: 0; z-index: 100;
+      background: rgba(26,20,16,0.92);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+      padding: 0 16px;
+      display: flex; align-items: center; justify-content: space-between;
+      height: 60px;
+    }
+    .logo {
+      display: flex; align-items: center; gap: 10px;
+      font-weight: 900; font-size: 1.15rem; color: var(--gold);
+      letter-spacing: -0.5px;
+    }
+    .logo-icon { font-size: 1.5rem; }
+    .logo-sub { font-size: 0.7rem; color: var(--cream-dim); font-weight: 400; display: block; }
+
+    .nav { display: flex; gap: 6px; }
+    .nav-btn {
+      padding: 7px 16px; border-radius: 999px; border: none; cursor: pointer;
+      font-family: var(--font-ar); font-size: 0.82rem; font-weight: 600;
+      background: var(--bg-card2); color: var(--cream-dim);
+      transition: all 0.2s;
+    }
+    .nav-btn:hover { background: var(--border); color: var(--cream); }
+    .nav-active { background: var(--gold) !important; color: #1a1410 !important; }
+
+    /* ──────────────── Main Wrapper ──────────────── */
+    #main-content {
+      max-width: 900px; margin: 0 auto;
+      padding: 20px 16px 120px;
+    }
+
+    /* ──────────────── View Header ──────────────── */
+    .view-header {
+      margin-bottom: 20px;
+      display: flex; flex-wrap: wrap; gap: 16px;
+      align-items: flex-start; justify-content: space-between;
+    }
+    .view-title { font-size: 1.5rem; font-weight: 900; color: var(--gold); }
+    .view-subtitle { font-size: 0.82rem; color: var(--cream-dim); margin-top: 2px; }
+
+    .stats-row { display: flex; gap: 10px; flex-wrap: wrap; }
+    .stat-card {
+      background: var(--bg-card); border: 1px solid var(--border);
+      border-radius: var(--radius-sm); padding: 10px 18px; text-align: center;
+    }
+    .stat-card-warn { border-color: var(--red); }
+    .stat-num { display: block; font-family: var(--font-en); font-size: 1.5rem; font-weight: 700; color: var(--gold); }
+    .stat-card-warn .stat-num { color: var(--red); }
+    .stat-label { font-size: 0.72rem; color: var(--cream-dim); }
+
+    /* ──────────────── Tabs ──────────────── */
+    .tabs-wrap {
+      overflow-x: auto; padding-bottom: 6px; margin-bottom: 20px;
+      scrollbar-width: none;
+    }
+    .tabs-wrap::-webkit-scrollbar { display: none; }
+    .tabs { display: flex; gap: 8px; width: max-content; }
+    .tab-btn {
+      padding: 8px 18px; border-radius: 999px; border: 1px solid var(--border);
+      background: var(--bg-card); color: var(--cream-dim); cursor: pointer;
+      font-family: var(--font-ar); font-size: 0.82rem; font-weight: 600;
+      white-space: nowrap; transition: all 0.2s;
+    }
+    .tab-btn:hover { border-color: var(--gold-dim); color: var(--cream); }
+    .tab-active { background: var(--gold) !important; color: #1a1410 !important; border-color: var(--gold) !important; }
+
+    /* ──────────────── Category Sections ──────────────── */
+    .cat-section { margin-bottom: 28px; }
+    .cat-heading {
+      font-size: 0.95rem; font-weight: 700; color: var(--gold);
+      margin-bottom: 12px; padding-bottom: 8px;
+      border-bottom: 1px solid var(--border);
+    }
+    .items-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+      gap: 12px;
+    }
+
+    /* ──────────────── Item Card ──────────────── */
+    .item-card {
+      background: var(--bg-card); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 14px;
+      transition: border-color 0.2s, transform 0.15s;
+      position: relative; overflow: hidden;
+    }
+    .item-card:hover { border-color: var(--gold-dim); transform: translateY(-1px); }
+    .item-card-low { border-color: rgba(248,113,113,0.4); background: rgba(248,113,113,0.04); }
+
+    .item-header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 10px; }
+    .item-name { font-size: 0.9rem; font-weight: 700; line-height: 1.3; }
+    .item-unit { font-size: 0.7rem; color: var(--cream-dim); background: var(--bg-card2);
+      padding: 2px 7px; border-radius: 99px; white-space: nowrap; margin-right: 4px; }
+
+    /* Stock bar */
+    .stock-bar-wrap {
+      height: 5px; background: rgba(255,255,255,0.08);
+      border-radius: 99px; margin-bottom: 12px; overflow: hidden;
+    }
+    .stock-bar { height: 100%; border-radius: 99px; transition: width 0.5s, background 0.5s; }
+
+    .item-footer { display: flex; align-items: center; justify-content: space-between; }
+    .item-cur-label { font-size: 0.72rem; color: var(--cream-dim); }
+
+    .qty-controls { display: flex; align-items: center; gap: 4px; }
+    .qty-btn {
+      width: 26px; height: 26px; border-radius: 50%; border: 1px solid var(--border);
+      background: var(--bg-card2); color: var(--cream); font-size: 1rem;
+      cursor: pointer; display: flex; align-items: center; justify-content: center;
+      line-height: 1; transition: background 0.15s;
+    }
+    .qty-btn:hover { background: var(--gold); color: #1a1410; border-color: var(--gold); }
+    .qty-input {
+      width: 52px; text-align: center; background: var(--bg-card2);
+      border: 1px solid var(--border); border-radius: var(--radius-sm);
+      color: var(--cream); font-family: var(--font-en); font-size: 0.95rem;
+      font-weight: 700; padding: 4px 2px; outline: none;
+    }
+    .qty-input:focus { border-color: var(--gold); }
+    .qty-input::-webkit-outer-spin-button,
+    .qty-input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+    .qty-input[type=number] { -moz-appearance: textfield; }
+
+    .low-badge {
+      margin-top: 8px; font-size: 0.7rem; color: var(--red);
+      background: rgba(248,113,113,0.1); border-radius: 6px; padding: 3px 7px;
+      display: inline-block;
+    }
+
+    /* ──────────────── Save Bar ──────────────── */
+    .save-bar {
+      position: fixed; bottom: 0; left: 0; right: 0; z-index: 200;
+      background: rgba(26,20,16,0.97); border-top: 1px solid var(--border);
+      padding: 12px 16px;
+      transform: translateY(100%); transition: transform 0.3s ease;
+    }
+    .save-bar-visible { transform: translateY(0); }
+    .save-bar-inner {
+      max-width: 900px; margin: 0 auto;
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    .save-bar-info { font-size: 0.85rem; color: var(--cream-dim); }
+    .save-bar-info strong { color: var(--gold); }
+    .btn-save {
+      padding: 10px 22px; border-radius: 999px; border: none;
+      background: var(--gold); color: #1a1410; font-family: var(--font-ar);
+      font-size: 0.9rem; font-weight: 700; cursor: pointer; transition: opacity 0.2s;
+    }
+    .btn-save:hover { opacity: 0.85; }
+    .btn-save:disabled { opacity: 0.5; cursor: not-allowed; }
+    .btn-discard {
+      padding: 10px 16px; border-radius: 999px; border: 1px solid var(--border);
+      background: transparent; color: var(--cream-dim); font-family: var(--font-ar);
+      font-size: 0.9rem; cursor: pointer;
+    }
+    .btn-discard:hover { border-color: var(--red); color: var(--red); }
+
+    /* ──────────────── Manager Table ──────────────── */
+    .tbl-section { margin-bottom: 32px; }
+    .tbl-cat-title {
+      font-size: 0.95rem; font-weight: 700; color: var(--gold);
+      margin-bottom: 10px; padding-bottom: 8px;
+      border-bottom: 1px solid var(--border);
+    }
+    .tbl-scroll { overflow-x: auto; }
+    .inv-table {
+      width: 100%; border-collapse: collapse;
+      font-size: 0.85rem; white-space: nowrap;
+    }
+    .inv-table th {
+      text-align: right; padding: 10px 12px;
+      background: var(--bg-card2); color: var(--cream-dim);
+      font-weight: 600; font-size: 0.78rem;
+      border-bottom: 1px solid var(--border);
+    }
+    .inv-table td {
+      padding: 10px 12px; border-bottom: 1px solid rgba(61,47,34,0.5);
+      vertical-align: middle;
+    }
+    .inv-table tr:last-child td { border-bottom: none; }
+    .inv-table tr { transition: background 0.15s; }
+    .inv-table tr:hover td { background: rgba(255,255,255,0.02); }
+    .row-low td { background: rgba(248,113,113,0.05); }
+    .row-low:hover td { background: rgba(248,113,113,0.08) !important; }
+
+    .td-name { font-weight: 600; white-space: normal; min-width: 120px; }
+    .td-num { font-family: var(--font-en); font-weight: 700; color: var(--cream); }
+    .td-unit { color: var(--cream-dim); font-size: 0.78rem; }
+    .td-thresh { font-family: var(--font-en); color: var(--cream-dim); }
+    .td-bar { min-width: 90px; }
+    .tbl-bar-wrap { height: 6px; background: rgba(255,255,255,0.08); border-radius: 99px; overflow: hidden; }
+    .tbl-bar { height: 100%; border-radius: 99px; transition: width 0.5s; }
+
+    .badge-low {
+      font-size: 0.75rem; font-weight: 700; color: var(--red);
+      background: rgba(248,113,113,0.12); padding: 3px 8px; border-radius: 6px;
+    }
+    .badge-ok {
+      font-size: 0.75rem; color: var(--green);
+      background: rgba(74,222,128,0.1); padding: 3px 8px; border-radius: 6px;
+    }
+
+    /* ──────────────── Order Box ──────────────── */
+    .order-box {
+      background: var(--bg-card); border: 1px solid var(--border);
+      border-radius: var(--radius); margin-bottom: 28px; overflow: hidden;
+    }
+    .order-box-header {
+      background: var(--bg-card2); padding: 12px 16px;
+      font-weight: 700; font-size: 0.9rem; color: var(--gold);
+      display: flex; align-items: center; justify-content: space-between;
+      border-bottom: 1px solid var(--border);
+    }
+    .order-content { padding: 14px 16px; }
+    .order-empty { font-size: 0.85rem; color: var(--green); }
+    .order-cat { margin-bottom: 14px; }
+    .order-cat-title { font-size: 0.8rem; color: var(--gold-dim); font-weight: 700; margin-bottom: 6px; }
+    .order-row {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 5px 8px; border-radius: 6px; background: rgba(248,113,113,0.06);
+      margin-bottom: 4px;
+    }
+    .order-row span { font-size: 0.82rem; }
+    .order-qty { color: var(--red); font-family: var(--font-en); font-size: 0.78rem; }
+    .btn-copy {
+      padding: 6px 14px; border-radius: 99px; border: 1px solid var(--gold-dim);
+      background: transparent; color: var(--gold); font-family: var(--font-ar);
+      font-size: 0.78rem; cursor: pointer; font-weight: 600; transition: all 0.2s;
+    }
+    .btn-copy:hover { background: var(--gold); color: #1a1410; }
+
+    /* ──────────────── Toast ──────────────── */
+    .toast {
+      position: fixed; bottom: 80px; left: 50%; transform: translateX(-50%) translateY(20px);
+      background: #2e2419; color: var(--cream); border: 1px solid var(--gold-dim);
+      padding: 10px 22px; border-radius: 999px; font-size: 0.88rem; font-weight: 600;
+      z-index: 999; opacity: 0; transition: all 0.3s; pointer-events: none;
+    }
+    .toast-show { opacity: 1; transform: translateX(-50%) translateY(0); }
+    .toast-error { border-color: var(--red); color: var(--red); }
+
+    /* ──────────────── Loader ──────────────── */
+    #loader {
+      position: fixed; inset: 0; background: var(--bg);
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      z-index: 9999; gap: 16px;
+    }
+    .loader-ring {
+      width: 44px; height: 44px; border-radius: 50%;
+      border: 3px solid var(--border); border-top-color: var(--gold);
+      animation: spin 0.8s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .loader-text { color: var(--cream-dim); font-size: 0.88rem; }
+
+    /* ──────────────── Responsive ──────────────── */
+    @media (max-width: 480px) {
+      .items-grid { grid-template-columns: 1fr 1fr; }
+      .top-bar { padding: 0 10px; }
+      .logo-sub { display: none; }
+      .stats-row { gap: 6px; }
+      .stat-card { padding: 8px 12px; }
+    }
+    @media (max-width: 340px) {
+      .items-grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Loader -->
+  <div id="loader">
+    <div class="loader-ring"></div>
+    <span class="loader-text">جاري الاتصال بـ Firebase…</span>
+  </div>
+
+  <!-- Top Bar -->
+  <header class="top-bar">
+    <div class="logo">
+      <span class="logo-icon">☕</span>
+      <div>
+        مخزن الكافيه
+        <span class="logo-sub">Café Inventory</span>
+      </div>
+    </div>
+    <nav class="nav">
+      <button class="nav-btn nav-active" data-view="barista">الباريستا</button>
+      <button class="nav-btn" data-view="manager">المدير</button>
+    </nav>
+  </header>
+
+  <!-- Content -->
+  <main id="main-content">
+    <!-- Rendered by JS -->
+  </main>
+
+</body>
+</html>
